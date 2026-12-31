@@ -11,8 +11,8 @@ android {
         applicationId "com.shadowvault.app"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode providers.environmentVariable('APK_VERSION_CODE').map { it.toInteger() }.getOrElse(1)
+        versionName providers.environmentVariable('APK_VERSION_NAME').getOrElse('1.0')
     }
 
     buildTypes {

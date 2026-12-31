@@ -32,6 +32,15 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Set APK version
+        shell: bash
+        run: |
+          # Existing APKs use versionCode 1; workflow run numbers are stable on retries.
+          echo "APK_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
+            echo "APK_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          fi
+
       - name: Build debug APK
         if: env.DEBUG_BUILD == 'true'
         run: |
@@ -73,6 +82,65 @@ jobs:
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
             --out app-release.apk "$signing_dir/app-aligned.apk"
           "$build_tools/apksigner" verify --verbose --print-certs app-release.apk
+
+      - name: Verify APK version
+        shell: bash
+        run: |
+          aapt=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 \
+            -type f -name aapt -print | sort -V | tail -n 1)
+          apk=(app-*.apk)
+          badging=$("$aapt" dump badging "${apk[0]}")
+          package=${badging%%
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app-*.apk
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$RELEASE_TAG" == *-debug ]]; then
+            apk=app-debug.apk
+            title="ShadowVault $RELEASE_TAG Debug"
+            flags+=(--prerelease)
+          else
+            apk=app-release.apk
+            title="ShadowVault $RELEASE_TAG"
+          fi
+          test -s "$apk"
+
+          if assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
+            if ! grep -Fxq "$apk" <<< "$assets"; then
+              gh release upload "$RELEASE_TAG" "$apk"
+            fi
+          else
+            gh release create "$RELEASE_TAG" "$apk" --verify-tag "${flags[@]}" \
+              --title "$title" --notes "APK built from commit $GITHUB_SHA."
+          fi
+\n'*}
+          printf '%s\n' "$package"
+          [[ "$package" == *"versionCode='$APK_VERSION_CODE'"* ]]
+          if [[ -n "${APK_VERSION_NAME:-}" ]]; then
+            [[ "$package" == *"versionName='$APK_VERSION_NAME'"* ]]
+          fi
 
       - name: Pass APK to publication job
         if: github.event_name == 'push'
