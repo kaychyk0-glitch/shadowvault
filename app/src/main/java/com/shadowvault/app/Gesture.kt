@@ -115,14 +115,14 @@ object GestureStorage {
         }
         val blob = CryptoManager.encrypt(baos.toByteArray())
         file(ctx).writeBytes(blob)
-        // Синхронизация файла на диск, чтобы не осталось в page cache-образах
-        file(ctx).setReadable(false, false)
     }
 
     fun load(ctx: Context): FloatArray? {
         val f = file(ctx)
         if (!f.exists()) return null
         return try {
+            // Older builds removed read permissions, including for the app owner.
+            if (!f.canRead()) f.setReadable(true, true)
             val plain = CryptoManager.decrypt(f.readBytes())
             java.io.DataInputStream(plain.inputStream()).use { d ->
                 val n = d.readInt()

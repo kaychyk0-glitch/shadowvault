@@ -32,10 +32,7 @@ class CoverActivity : AppCompatActivity() {
         fun hideIcon(ctx: Context) {
 
             ctx.packageManager.setComponentEnabledSetting(
-                ComponentName(
-                    ctx,
-                    CoverActivity::class.java
-                ),
+                ComponentName(ctx, "com.shadowvault.app.Launcher"),
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP
             )
@@ -44,10 +41,7 @@ class CoverActivity : AppCompatActivity() {
         fun showIcon(ctx: Context) {
 
             ctx.packageManager.setComponentEnabledSetting(
-                ComponentName(
-                    ctx,
-                    CoverActivity::class.java
-                ),
+                ComponentName(ctx, "com.shadowvault.app.Launcher"),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
