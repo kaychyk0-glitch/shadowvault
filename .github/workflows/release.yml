@@ -89,12 +89,13 @@ jobs:
           aapt=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 \
             -type f -name aapt -print | sort -V | tail -n 1)
           apk=(app-*.apk)
-          badging=$("$aapt" dump badging "${apk[0]}")
-          read -r package <<< "$badging"
-          printf '%s\n' "$package"
-          [[ "$package" == *"versionCode='$APK_VERSION_CODE'"* ]]
+          manifest=$("$aapt" dump xmltree "${apk[0]}" AndroidManifest.xml)
+          versions=$(grep -E 'android:version(Code|Name)\(' <<< "$manifest")
+          printf '%s\n' "$versions"
+          expected_code=$(printf '0x%x' "$APK_VERSION_CODE")
+          grep -Eq "android:versionCode\\(.*\\)=\\(type 0x10\\)$expected_code$" <<< "$versions"
           if [[ -n "${APK_VERSION_NAME:-}" ]]; then
-            [[ "$package" == *"versionName='$APK_VERSION_NAME'"* ]]
+            grep -F 'android:versionName(' <<< "$versions" | grep -Fq "=\"$APK_VERSION_NAME\""
           fi
 
       - name: Pass APK to publication job
