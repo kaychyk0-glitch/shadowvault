@@ -90,52 +90,7 @@ jobs:
             -type f -name aapt -print | sort -V | tail -n 1)
           apk=(app-*.apk)
           badging=$("$aapt" dump badging "${apk[0]}")
-          package=${badging%%
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: apk
-          path: app-*.apk
-          if-no-files-found: error
-
-  publish:
-    if: github.event_name == 'push'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: apk
-
-      - name: Publish APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        shell: bash
-        run: |
-          flags=()
-          if [[ "$RELEASE_TAG" == *-debug ]]; then
-            apk=app-debug.apk
-            title="ShadowVault $RELEASE_TAG Debug"
-            flags+=(--prerelease)
-          else
-            apk=app-release.apk
-            title="ShadowVault $RELEASE_TAG"
-          fi
-          test -s "$apk"
-
-          if assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
-            if ! grep -Fxq "$apk" <<< "$assets"; then
-              gh release upload "$RELEASE_TAG" "$apk"
-            fi
-          else
-            gh release create "$RELEASE_TAG" "$apk" --verify-tag "${flags[@]}" \
-              --title "$title" --notes "APK built from commit $GITHUB_SHA."
-          fi
-\n'*}
+          read -r package <<< "$badging"
           printf '%s\n' "$package"
           [[ "$package" == *"versionCode='$APK_VERSION_CODE'"* ]]
           if [[ -n "${APK_VERSION_NAME:-}" ]]; then
