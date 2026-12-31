@@ -79,8 +79,14 @@ class VaultActivity : AppCompatActivity() {
         }
 
     private fun reload() {
+        val loaded = try {
+            VaultStore.load(this)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось прочитать хранилище", Toast.LENGTH_LONG).show()
+            return
+        }
         entries.clear()
-        entries.addAll(VaultStore.load(this))
+        entries.addAll(loaded)
         adapter.notifyDataSetChanged()
     }
 
@@ -117,7 +123,16 @@ class VaultActivity : AppCompatActivity() {
                 AlertDialog.Builder(this@VaultActivity)
                     .setMessage("Удалить это изображение безвозвратно?")
                     .setPositiveButton("Удалить") { _, _ ->
-                        Thread { VaultStore.delete(this@VaultActivity, e); runOnUiThread { reload() } }.start()
+                        Thread {
+                            try {
+                                VaultStore.delete(this@VaultActivity, e)
+                                runOnUiThread { reload() }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    Toast.makeText(this@VaultActivity, "Ошибка удаления", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }.start()
                     }
                     .setNegativeButton("Отмена", null)
                     .show()

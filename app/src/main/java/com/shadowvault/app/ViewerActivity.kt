@@ -66,10 +66,12 @@ class ViewerActivity : AppCompatActivity() {
             intent.getStringExtra(EXTRA_ENTRY)
                 ?: return finish()
 
-        val entry =
-            VaultStore.load(this)
-                .find { it.id == id }
-                ?: return finish()
+        val entry = try {
+            VaultStore.load(this).find { it.id == id }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось прочитать хранилище", Toast.LENGTH_LONG).show()
+            return finish()
+        } ?: return finish()
 
         val placeholder =
             TextView(this).apply {
