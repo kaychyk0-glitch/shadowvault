@@ -4,17 +4,20 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: apk-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    env:
+      DEBUG_BUILD: ${{ github.event_name == 'push' && endsWith(github.ref_name, '-debug') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,24 +33,89 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        if: env.DEBUG_BUILD == 'true'
+        run: |
+          gradle assembleDebug --no-daemon
+          mv app/build/outputs/apk/debug/app-debug.apk app-debug.apk
 
-      - name: Publish debug APK
+      - name: Build release APK
+        if: env.DEBUG_BUILD == 'false'
+        run: gradle assembleRelease --no-daemon
+
+      - name: Sign and verify release APK
+        if: env.DEBUG_BUILD == 'false'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Android release signing secrets are missing."
+            exit 1
+          fi
+
+
+          signing_dir=$(mktemp -d)
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/release.p12"
+
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 \
+            -type f -name apksigner -printf '%h\n' | sort -V | tail -n 1)
+          if [[ -z "$build_tools" ]]; then
+            echo "::error::Android SDK Build Tools with apksigner are missing."
+            exit 1
+          fi
+
+          "$build_tools/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$signing_dir/app-aligned.apk"
+          "$build_tools/apksigner" sign --ks "$signing_dir/release.p12" \
+            --ks-type PKCS12 --ks-key-alias shadowvault-release \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out app-release.apk "$signing_dir/app-aligned.apk"
+          "$build_tools/apksigner" verify --verbose --print-certs app-release.apk
+
+      - name: Pass APK to publication job
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app-*.apk
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+
+      - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
         run: |
-          apk=app/build/outputs/apk/debug/app-debug.apk
+          flags=()
+          if [[ "$RELEASE_TAG" == *-debug ]]; then
+            apk=app-debug.apk
+            title="ShadowVault $RELEASE_TAG Debug"
+            flags+=(--prerelease)
+          else
+            apk=app-release.apk
+            title="ShadowVault $RELEASE_TAG"
+          fi
           test -s "$apk"
+
           if assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
-            if ! grep -Fxq app-debug.apk <<< "$assets"; then
+            if ! grep -Fxq "$apk" <<< "$assets"; then
               gh release upload "$RELEASE_TAG" "$apk"
             fi
           else
-            gh release create "$RELEASE_TAG" "$apk" \
-              --verify-tag --prerelease \
-              --title "ShadowVault $RELEASE_TAG Debug" \
-              --notes "Debug APK built from commit $GITHUB_SHA."
+            gh release create "$RELEASE_TAG" "$apk" --verify-tag "${flags[@]}" \
+              --title "$title" --notes "APK built from commit $GITHUB_SHA."
           fi
